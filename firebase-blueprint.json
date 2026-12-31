@@ -1,0 +1,147 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile and Preferences",
+      "description": "Owner-isolated user profile and workspace preferences.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "theme": { "type": "string", "enum": ["light", "dark", "system"] },
+        "defaultFont": { "type": "string", "enum": ["sans", "serif", "mono"] },
+        "language": { "type": "string", "maxLength": 20 },
+        "notificationsEnabled": { "type": "boolean" },
+        "compactSidebar": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "theme", "defaultFont", "language", "notificationsEnabled", "compactSidebar", "createdAt", "updatedAt"]
+    },
+    "Workspace": {
+      "title": "Workspace",
+      "description": "Top-level workspace container owned by a user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "icon": { "type": "string", "maxLength": 16 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "name", "icon", "createdAt", "updatedAt"]
+    },
+    "Page": {
+      "title": "Workspace Page",
+      "description": "Hierarchical document or database page with structured TipTap JSON map content.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 240 },
+        "icon": { "type": "string", "maxLength": 16 },
+        "coverUrl": { "type": "string", "maxLength": 500 },
+        "coverPosition": { "type": "number" },
+        "parentId": { "type": "string", "maxLength": 128 },
+        "section": { "type": "string", "enum": ["private", "shared", "teamspace"] },
+        "sortOrder": { "type": "number" },
+        "isFavorite": { "type": "boolean" },
+        "isArchived": { "type": "boolean" },
+        "isLocked": { "type": "boolean" },
+        "fullWidth": { "type": "boolean" },
+        "smallText": { "type": "boolean" },
+        "fontStyle": { "type": "string", "enum": ["sans", "serif", "mono"] },
+        "pageType": { "type": "string", "enum": ["doc", "database"] },
+        "plainText": { "type": "string", "maxLength": 200000 },
+        "contentDoc": { "type": "object" },
+        "databaseConfig": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "title", "icon", "coverUrl", "coverPosition", "section", "sortOrder", "isFavorite", "isArchived", "isLocked", "fullWidth", "smallText", "fontStyle", "pageType", "plainText", "createdAt", "updatedAt"]
+    },
+    "DatabaseRow": {
+      "title": "Database Row",
+      "description": "Structured record belonging to a database page.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "databaseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 240 },
+        "coverUrl": { "type": "string", "maxLength": 500 },
+        "values": { "type": "object" },
+        "notes": { "type": "string", "maxLength": 20000 },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "databaseId", "ownerId", "title", "values", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "Comment": {
+      "title": "Page Comment",
+      "description": "Comment thread entry attached to a page.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "pageId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "authorPhoto": { "type": "string", "maxLength": 500 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "resolved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "pageId", "ownerId", "authorName", "body", "resolved", "createdAt", "updatedAt"]
+    },
+    "ActivityItem": {
+      "title": "Activity Item",
+      "description": "Workspace inbox notification and activity entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "pageId": { "type": "string", "maxLength": 128 },
+        "pageTitle": { "type": "string", "maxLength": 240 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "message": { "type": "string", "maxLength": 400 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceId", "ownerId", "pageId", "pageTitle", "actorName", "message", "read", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile and preferences."
+    },
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/Workspace" },
+      "description": "Workspaces owned by authenticated users."
+    },
+    "/workspaces/{workspaceId}/pages/{pageId}": {
+      "schema": { "$ref": "#/entities/Page" },
+      "description": "Hierarchical document and database pages."
+    },
+    "/workspaces/{workspaceId}/rows/{rowId}": {
+      "schema": { "$ref": "#/entities/DatabaseRow" },
+      "description": "Database records linked to database pages."
+    },
+    "/workspaces/{workspaceId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/Comment" },
+      "description": "Comments attached to workspace pages."
+    },
+    "/workspaces/{workspaceId}/activity/{activityId}": {
+      "schema": { "$ref": "#/entities/ActivityItem" },
+      "description": "Workspace inbox notifications and activity logs."
+    }
+  }
+}
