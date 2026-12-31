@@ -4,6 +4,8 @@ export interface ToastItem {
   id: string;
   message: string;
   tone: 'default' | 'success' | 'error';
+  actionLabel?: string;
+  onAction?: () => void;
 }
 
 interface ToastViewportProps {
@@ -33,6 +35,18 @@ export function ToastViewport({ toasts, onDismiss }: ToastViewportProps) {
             <Info size={14} className="text-[var(--text-secondary)] shrink-0" />
           )}
           <span className="flex-1 leading-snug">{toast.message}</span>
+          {toast.actionLabel && toast.onAction && (
+            <button
+              type="button"
+              onClick={() => {
+                toast.onAction?.();
+                onDismiss(toast.id);
+              }}
+              className="px-2 py-0.5 text-[12px] font-medium rounded text-[var(--accent-blue)] hover:bg-[var(--accent-blue-soft)] cursor-pointer shrink-0"
+            >
+              {toast.actionLabel}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onDismiss(toast.id)}

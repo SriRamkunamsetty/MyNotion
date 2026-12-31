@@ -46,6 +46,7 @@ export function SettingsModal() {
     restorePage,
     deletePagePermanently,
     signOut,
+    importWorkspaceJson,
     resetDemoData,
     notify,
   } = useWorkspace();
@@ -70,6 +71,17 @@ export function SettingsModal() {
     a.click();
     URL.revokeObjectURL(url);
     notify('Workspace JSON exported', 'success');
+  };
+
+  const handleImportJson = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      importWorkspaceJson(String(reader.result ?? ''));
+    };
+    reader.readAsText(file);
   };
 
   return (
@@ -330,13 +342,24 @@ export function SettingsModal() {
                   <p className="text-[12.5px] text-[var(--text-secondary)] mb-2.5">
                     Download all pages and database items as a structured JSON archive.
                   </p>
-                  <button
-                    type="button"
-                    onClick={handleExportAll}
-                    className="px-3.5 py-1.5 rounded border border-[var(--border-strong)] hover:bg-[var(--bg-hover)] text-[13px] cursor-pointer"
-                  >
-                    Export JSON
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={handleExportAll}
+                      className="px-3.5 py-1.5 rounded border border-[var(--border-strong)] hover:bg-[var(--bg-hover)] text-[13px] cursor-pointer"
+                    >
+                      Export JSON
+                    </button>
+                    <label className="px-3.5 py-1.5 rounded border border-[var(--border-strong)] hover:bg-[var(--bg-hover)] text-[13px] cursor-pointer inline-flex items-center">
+                      Import JSON
+                      <input
+                        type="file"
+                        accept=".json,application/json"
+                        onChange={handleImportJson}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
                 </div>
                 {authMode === 'demo' && (
                   <div className="pt-4 border-t border-[var(--border-hairline)]">

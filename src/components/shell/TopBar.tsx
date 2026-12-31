@@ -11,7 +11,10 @@ import {
   Star,
   Trash2,
   Unlock,
+  Upload,
 } from 'lucide-react';
+import { markdownToProseMirror, proseMirrorToMarkdown } from '../../lib/csvAndMarkdown';
+import { extractPlainText } from '../../lib/editorText';
 import { getBreadcrumbs } from '../../lib/hierarchy';
 import { useWorkspace } from '../../stores/WorkspaceContext';
 import type { FontStyle } from '../../types/workspace';
@@ -30,6 +33,7 @@ export function TopBar() {
     setMobileDrawerOpen,
     setCommentsOpen,
     openPage,
+    createPage,
     updatePage,
     duplicatePage,
     archivePage,
@@ -53,7 +57,7 @@ export function TopBar() {
 
   const handleExportMarkdown = () => {
     if (!activePage) return;
-    const md = `# ${activePage.title || 'Untitled'}\n\n${activePage.plainText}`;
+    const md = proseMirrorToMarkdown(activePage.title || 'Untitled', activePage.contentDoc);
     const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -63,6 +67,34 @@ export function TopBar() {
     URL.revokeObjectURL(url);
     setMenuOpen(false);
     notify('Exported page as Markdown', 'success');
+  };
+
+  const handleImportMarkdown = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const raw = String(reader.result ?? '');
+      const titleMatch = raw.match(/^#\s+(.+)\s*$/m);
+      const bodyMd = titleMatch ? raw.replace(titleMatch[0], '').trimStart() : raw;
+      const doc = markdownToProseMirror(bodyMd);
+      const title = titleMatch ? titleMatch[1].trim() : file.name.replace(/\.md$/i, '');
+      const created = createPage({
+        title,
+        icon: '📝',
+        section: activePage?.section ?? 'private',
+        parentId: activePage?.parentId ?? '',
+        contentDoc: doc,
+      });
+      if (created) {
+        updatePage(created.id, { plainText: extractPlainText(doc) }, { immediate: true });
+        openPage(created.id);
+        notify(`Imported "${title}"`, 'success');
+      }
+      setMenuOpen(false);
+    };
+    reader.readAsText(file);
   };
 
   return (
@@ -164,7 +196,7 @@ export function TopBar() {
                 <button
                   type="button"
                   onClick={() => {
-                    const url = `${window.location.origin}${window.location.pathname}?page=${encodeURIComponent(activePage.id)}`;
+                    const url = `${window.location.origin}${window.location.pathname}#/page/${encodeURIComponent(activePage.id)}`;
                     navigator.clipboard?.writeText(url).catch(() => {});
                     notify('Page link copied', 'success');
                     setShareOpen(false);
@@ -311,6 +343,16 @@ export function TopBar() {
                   <Download size={14} className="text-[var(--text-muted)]" />
                   Export Markdown
                 </button>
+                <label className="w-full flex items-center gap-2 px-2 py-1.5 rounded hover:bg-[var(--bg-hover)] text-left cursor-pointer">
+                  <Upload size={14} className="text-[var(--text-muted)]" />
+                  <span>Import Markdown</span>
+                  <input
+                    type="file"
+                    accept=".md,.markdown,.txt"
+                    onChange={handleImportMarkdown}
+                    className="hidden"
+                  />
+                </label>
                 <button
                   type="button"
                   onClick={() => {

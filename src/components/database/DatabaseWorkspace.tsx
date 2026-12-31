@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   ArrowUpDown,
   Calendar as CalendarIcon,
+  Download,
   Filter,
   Kanban,
   LayoutGrid,
@@ -10,9 +11,11 @@ import {
   Search,
   SlidersHorizontal,
   Table2,
+  Upload,
   X,
 } from 'lucide-react';
 import { createDefaultDatabaseConfig } from '../../data/seedWorkspace';
+import { exportDatabaseToCsv, parseCsvToRowInputs } from '../../lib/csvAndMarkdown';
 import { filterAndSortRows } from '../../lib/databaseLogic';
 import { generateId } from '../../lib/editorText';
 import { useWorkspace } from '../../stores/WorkspaceContext';
@@ -70,6 +73,7 @@ export function DatabaseWorkspace({ page }: DatabaseWorkspaceProps) {
     updateRow,
     duplicateRow,
     deleteRow,
+    notify,
   } = useWorkspace();
 
   const config: DatabaseConfig = page.databaseConfig || createDefaultDatabaseConfig(page.title || 'Items');
@@ -190,6 +194,37 @@ export function DatabaseWorkspace({ page }: DatabaseWorkspaceProps) {
     if (created && !partial) {
       setSelectedRowId(created.id);
     }
+  };
+
+  const handleExportCsv = () => {
+    const csv = exportDatabaseToCsv(displayedRows, config.properties);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(page.title || 'database').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    notify(`Exported ${displayedRows.length} rows to CSV`, 'success');
+  };
+
+  const handleImportCsv = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const inputs = parseCsvToRowInputs(String(reader.result ?? ''), config.properties);
+      if (inputs.length === 0) {
+        notify('No data rows found in CSV file.', 'error');
+        return;
+      }
+      for (const item of inputs) {
+        createRow(page.id, { title: item.title, values: item.values });
+      }
+      notify(`Imported ${inputs.length} rows from CSV`, 'success');
+    };
+    reader.readAsText(file);
   };
 
   const sharedProps = {
@@ -316,6 +351,27 @@ export function DatabaseWorkspace({ page }: DatabaseWorkspaceProps) {
               <option value="large">Large</option>
             </select>
           )}
+
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            title="Export visible rows as CSV"
+            aria-label="Export CSV"
+            className="px-2 py-1 text-[12.5px] rounded flex items-center gap-1 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          >
+            <Download size={13} />
+            <span className="hidden lg:inline">CSV</span>
+          </button>
+
+          <label
+            title="Import rows from CSV"
+            aria-label="Import CSV"
+            className="px-2 py-1 text-[12.5px] rounded flex items-center gap-1 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          >
+            <Upload size={13} />
+            <span className="hidden lg:inline">Import</span>
+            <input type="file" accept=".csv,text/csv" onChange={handleImportCsv} className="hidden" />
+          </label>
 
           <button
             type="button"

@@ -19,6 +19,18 @@ import {
   formatEmbedVideoUrl,
   stripUndefinedDeep,
 } from './editorText';
+import {
+  compareFractionalKeys,
+  generateKeyBetween,
+  generateNKeysBetween,
+} from './fractionalIndex';
+import { computeRollup, evaluateFormula } from './formulaEngine';
+import {
+  exportDatabaseToCsv,
+  markdownToProseMirror,
+  parseCsvToRowInputs,
+  proseMirrorToMarkdown,
+} from './csvAndMarkdown';
 import type { DatabaseProperty, DatabaseRowRecord, PageRecord } from '../types/workspace';
 
 const basePage = (overrides: Partial<PageRecord>): PageRecord => ({
@@ -177,4 +189,109 @@ test('stripUndefinedDeep preserves non-plain sentinel instances and removes unde
   assert.equal(cleaned.when, date);
   assert.equal('empty' in cleaned, false);
   assert.deepEqual(cleaned.nested, { keep: 1, arr: [{ a: 2 }] });
+});
+
+test('fractional indexing maintains strict lexicographical order in O(1)', () => {
+  const first = generateKeyBetween(null, null);
+  const before = generateKeyBetween(null, first);
+  const after = generateKeyBetween(first, null);
+  const middle = generateKeyBetween(first, after);
+
+  assert.ok(compareFractionalKeys(before, first) < 0);
+  assert.ok(compareFractionalKeys(first, middle) < 0);
+  assert.ok(compareFractionalKeys(middle, after) < 0);
+
+  const batch = generateNKeysBetween(before, after, 5);
+  assert.equal(batch.length, 5);
+  for (let i = 1; i < batch.length; i++) {
+    assert.ok(compareFractionalKeys(batch[i - 1], batch[i]) < 0);
+  }
+});
+
+test('sandboxed formula engine and rollups compute safely without eval', () => {
+  const props: DatabaseProperty[] = [
+    { id: 't', name: 'Name', type: 'title' },
+    { id: 'pts', name: 'Points', type: 'number' },
+    { id: 'done', name: 'Done', type: 'checkbox' },
+  ];
+  const row: DatabaseRowRecord = {
+    id: 'r1',
+    workspaceId: 'ws',
+    databaseId: 'db',
+    ownerId: 'u',
+    title: 'Ship v2',
+    coverUrl: '',
+    values: { pts: 8, done: true },
+    notes: '',
+    sortOrder: 100,
+    createdAt: '',
+    updatedAt: '',
+  };
+  const row2: DatabaseRowRecord = {
+    ...row,
+    id: 'r2',
+    title: 'Audit',
+    values: { pts: 4, done: false },
+  };
+
+  assert.equal(evaluateFormula('prop("Points") * 2 + 1', row, props).value, 17);
+  assert.equal(evaluateFormula('if(prop("Done"), "Ready", "Open")', row, props).value, 'Ready');
+  assert.equal(evaluateFormula('concat(upper(prop("Name")), "!")', row, props).value, 'SHIP V2!');
+  assert.equal(evaluateFormula('10 / 0', row, props).value, 0);
+  assert.ok(evaluateFormula('unknownFn(1)', row, props).error);
+
+  assert.equal(computeRollup(['r1', 'r2'], [row, row2], 'pts', 'sum'), 12);
+  assert.equal(computeRollup(['r1', 'r2'], [row, row2], 'pts', 'avg'), 6);
+  assert.equal(computeRollup(['r1', 'r2'], [row, row2], 'done', 'percent_checked'), '50%');
+  assert.equal(computeRollup(['r1', 'r2'], [row, row2], 'pts', 'count'), 2);
+});
+
+test('CSV export/import and ProseMirror-Markdown conversion roundtrip cleanly', () => {
+  const props: DatabaseProperty[] = [
+    { id: 't', name: 'Name', type: 'title' },
+    { id: 'pts', name: 'Points', type: 'number' },
+    { id: 'done', name: 'Done', type: 'checkbox' },
+    { id: 'tags', name: 'Tags', type: 'multi_select' },
+  ];
+  const rows: DatabaseRowRecord[] = [
+    {
+      id: 'r1',
+      workspaceId: 'ws',
+      databaseId: 'db',
+      ownerId: 'u',
+      title: 'Plan, "Launch"',
+      coverUrl: '',
+      values: { pts: 13, done: true, tags: ['Core', 'Docs'] },
+      notes: '',
+      sortOrder: 100,
+      createdAt: '',
+      updatedAt: '',
+    },
+  ];
+  const csv = exportDatabaseToCsv(rows, props);
+  const parsed = parseCsvToRowInputs(csv, props);
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].title, 'Plan, "Launch"');
+  assert.equal(parsed[0].values.pts, 13);
+  assert.equal(parsed[0].values.done, true);
+  assert.deepEqual(parsed[0].values.tags, ['Core', 'Docs']);
+
+  const doc = {
+    type: 'doc',
+    content: [
+      { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Overview' }] },
+      { type: 'paragraph', content: [{ type: 'text', text: 'Hello ', marks: [] }, { type: 'text', text: 'world', marks: [{ type: 'bold' }] }] },
+      { type: 'equation', attrs: { latex: 'E = mc^2' } },
+    ],
+  };
+  const md = proseMirrorToMarkdown('Doc Title', doc);
+  assert.ok(md.includes('# Doc Title'));
+  assert.ok(md.includes('## Overview'));
+  assert.ok(md.includes('**world**'));
+  assert.ok(md.includes('E = mc^2'));
+
+  const reimported = markdownToProseMirror('## Sub\n\n- [x] Ship\n\n$$\nE = mc^2\n$$');
+  assert.equal(reimported.content?.[0].type, 'heading');
+  assert.equal(reimported.content?.[1].type, 'taskList');
+  assert.equal(reimported.content?.[2].type, 'equation');
 });

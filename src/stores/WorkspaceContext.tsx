@@ -153,7 +153,12 @@ interface WorkspaceContextValue {
   deleteComment: (commentId: string) => void;
   markActivityRead: (activityId: string) => void;
   markAllActivityRead: () => void;
-  notify: (message: string, tone?: ToastItem['tone']) => void;
+  notify: (
+    message: string,
+    tone?: ToastItem['tone'],
+    action?: { label: string; onAction: () => void },
+  ) => void;
+  importWorkspaceJson: (rawJson: string) => { pagesAdded: number; rowsAdded: number } | null;
   resetDemoData: () => void;
 }
 
@@ -236,13 +241,48 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const pendingPatches = useRef<Map<string, Record<string, unknown>>>(new Map());
   const signInInFlightRef = useRef(false);
 
-  const notify = useCallback((message: string, tone: ToastItem['tone'] = 'default') => {
-    const id = generateId('toast');
-    setToasts((prev) => [...prev.slice(-3), { id, message, tone }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3200);
-  }, []);
+function parseRouteFromLocation(availablePages: PageRecord[]): ActiveRoute | null {
+  if (typeof window === 'undefined') return null;
+  const hash = window.location.hash.replace(/^#\/?/, '').trim();
+  if (hash === 'home') return { kind: 'home' };
+  if (hash === 'inbox') return { kind: 'inbox' };
+  if (hash.startsWith('page/')) {
+    const id = decodeURIComponent(hash.slice(5));
+    if (availablePages.some((p) => !p.isArchived && p.id === id)) {
+      return { kind: 'page', pageId: id };
+    }
+  }
+  const params = new URLSearchParams(window.location.search);
+  const qPage = params.get('page');
+  if (qPage && availablePages.some((p) => !p.isArchived && p.id === qPage)) {
+    return { kind: 'page', pageId: qPage };
+  }
+  return null;
+}
+
+  const notify = useCallback(
+    (
+      message: string,
+      tone: ToastItem['tone'] = 'default',
+      action?: { label: string; onAction: () => void },
+    ) => {
+      const id = generateId('toast');
+      setToasts((prev) => [
+        ...prev.slice(-3),
+        {
+          id,
+          message,
+          tone,
+          actionLabel: action?.label,
+          onAction: action?.onAction,
+        },
+      ]);
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, action ? 6000 : 3200);
+    },
+    [],
+  );
 
   // Theme sync with html.dark class
   useEffect(() => {
@@ -274,11 +314,39 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setComments(state.comments);
     setActivity(state.activity);
     setThemeState(state.profile.theme || 'light');
+    const deepRoute = parseRouteFromLocation(state.pages);
     const firstPage = state.pages.find((p) => !p.isArchived);
-    setRoute(firstPage ? { kind: 'page', pageId: firstPage.id } : { kind: 'home' });
-    setRecentPageIds(firstPage ? [firstPage.id] : []);
+    const initialRoute: ActiveRoute =
+      deepRoute ?? (firstPage ? { kind: 'page', pageId: firstPage.id } : { kind: 'home' });
+    setRoute(initialRoute);
+    setRecentPageIds(
+      initialRoute.kind === 'page' ? [initialRoute.pageId] : firstPage ? [firstPage.id] : [],
+    );
     setAuthMode('demo');
   }, []);
+
+  // Sync active route with URL hash for deep-linking & browser back/forward
+  useEffect(() => {
+    if (authMode !== 'demo' && authMode !== 'firebase') return;
+    const nextHash =
+      route.kind === 'page'
+        ? `#/page/${encodeURIComponent(route.pageId)}`
+        : route.kind === 'inbox'
+          ? '#/inbox'
+          : '#/home';
+    if (window.location.hash !== nextHash) {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${nextHash}`);
+    }
+  }, [authMode, route]);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const parsed = parseRouteFromLocation(pages);
+      if (parsed) setRoute(parsed);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [pages]);
 
   // Persist demo state safely in localStorage
   useEffect(() => {
@@ -332,9 +400,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           setRows(wsData.rows);
           setComments(wsData.comments);
           setActivity(wsData.activity);
+          const deepRoute = parseRouteFromLocation(wsData.pages);
           const first = wsData.pages.find((p) => !p.isArchived);
-          setRoute(first ? { kind: 'page', pageId: first.id } : { kind: 'home' });
-          setRecentPageIds(first ? [first.id] : []);
+          const initialRoute: ActiveRoute =
+            deepRoute ?? (first ? { kind: 'page', pageId: first.id } : { kind: 'home' });
+          setRoute(initialRoute);
+          setRecentPageIds(
+            initialRoute.kind === 'page' ? [initialRoute.pageId] : first ? [first.id] : [],
+          );
           setAuthMode('firebase');
         } catch (err) {
           console.error('Failed to initialize Firebase workspace:', err);
@@ -662,6 +735,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     (pageId: string) => {
       const descendants = getDescendantIds(pages, pageId);
       const toArchive = new Set<string>([pageId, ...descendants]);
+      const snapshot = pages
+        .filter((p) => toArchive.has(p.id))
+        .map((p) => ({ id: p.id, parentId: p.parentId, isFavorite: p.isFavorite }));
+      const previousRoute = route;
+
       setPages((prev) =>
         prev.map((p) =>
           toArchive.has(p.id)
@@ -680,7 +758,35 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         const fallback = pages.find((p) => !p.isArchived && !toArchive.has(p.id));
         setRoute(fallback ? { kind: 'page', pageId: fallback.id } : { kind: 'home' });
       }
-      notify('Moved page to Trash', 'default');
+      notify('Moved page to Trash', 'default', {
+        label: 'Undo',
+        onAction: () => {
+          const restoreMap = new Map(snapshot.map((s) => [s.id, s]));
+          setPages((prev) =>
+            prev.map((p) => {
+              const prevMeta = restoreMap.get(p.id);
+              if (!prevMeta) return p;
+              return {
+                ...p,
+                isArchived: false,
+                parentId: prevMeta.parentId,
+                isFavorite: prevMeta.isFavorite,
+                updatedAt: new Date().toISOString(),
+              };
+            }),
+          );
+          if (authMode === 'firebase' && activeWorkspace) {
+            for (const s of snapshot) {
+              void updatePageDoc(activeWorkspace.id, s.id, {
+                isArchived: false,
+                parentId: s.parentId,
+                isFavorite: s.isFavorite,
+              }).catch(() => setSaveStatus('error'));
+            }
+          }
+          setRoute(previousRoute);
+        },
+      });
     },
     [activeWorkspace, authMode, notify, pages, route],
   );
@@ -943,6 +1049,111 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
 
+  const importWorkspaceJson = useCallback(
+    (rawJson: string): { pagesAdded: number; rowsAdded: number } | null => {
+      if (!profile || !activeWorkspace) return null;
+      try {
+        const parsed = JSON.parse(rawJson) as {
+          pages?: Partial<PageRecord>[];
+          rows?: Partial<DatabaseRowRecord>[];
+        };
+        if (!parsed || !Array.isArray(parsed.pages)) {
+          notify('Invalid backup file: missing pages array.', 'error');
+          return null;
+        }
+        const now = new Date().toISOString();
+        const pageIdMap = new Map<string, string>();
+        for (const p of parsed.pages) {
+          if (typeof p.id === 'string' && p.id) {
+            pageIdMap.set(p.id, generateId('page'));
+          }
+        }
+        const importedPages: PageRecord[] = parsed.pages.map((p, idx) => {
+          const oldId = typeof p.id === 'string' ? p.id : '';
+          const newId = pageIdMap.get(oldId) ?? generateId('page');
+          const oldParent = typeof p.parentId === 'string' ? p.parentId : '';
+          const mappedParent = oldParent ? pageIdMap.get(oldParent) ?? '' : '';
+          const contentDoc = p.contentDoc;
+          return {
+            id: newId,
+            workspaceId: activeWorkspace.id,
+            ownerId: profile.uid,
+            title: typeof p.title === 'string' ? p.title.slice(0, 200) : 'Imported page',
+            icon: typeof p.icon === 'string' ? p.icon.slice(0, 16) : '📄',
+            coverUrl: typeof p.coverUrl === 'string' ? p.coverUrl.slice(0, 1000) : '',
+            coverPosition: typeof p.coverPosition === 'number' ? p.coverPosition : 50,
+            parentId: mappedParent,
+            section:
+              p.section === 'private' || p.section === 'shared' || p.section === 'teamspace'
+                ? p.section
+                : 'private',
+            sortOrder: typeof p.sortOrder === 'number' ? p.sortOrder : (idx + 1) * 100,
+            isFavorite: Boolean(p.isFavorite),
+            isArchived: false,
+            isLocked: Boolean(p.isLocked),
+            fullWidth: Boolean(p.fullWidth),
+            smallText: Boolean(p.smallText),
+            fontStyle:
+              p.fontStyle === 'sans' || p.fontStyle === 'serif' || p.fontStyle === 'mono'
+                ? p.fontStyle
+                : 'sans',
+            pageType: p.pageType === 'database' ? 'database' : 'doc',
+            plainText:
+              typeof p.plainText === 'string'
+                ? p.plainText
+                : contentDoc
+                  ? extractPlainText(contentDoc)
+                  : '',
+            contentDoc: p.pageType === 'database' ? undefined : contentDoc,
+            databaseConfig: p.pageType === 'database' ? p.databaseConfig : undefined,
+            createdAt: now,
+            updatedAt: now,
+          };
+        });
+
+        const importedRows: DatabaseRowRecord[] = Array.isArray(parsed.rows)
+          ? parsed.rows
+              .filter((r) => typeof r.databaseId === 'string' && pageIdMap.has(r.databaseId))
+              .map((r, idx) => ({
+                id: generateId('row'),
+                workspaceId: activeWorkspace.id,
+                databaseId: pageIdMap.get(r.databaseId as string)!,
+                ownerId: profile.uid,
+                title: typeof r.title === 'string' ? r.title.slice(0, 200) : 'Untitled item',
+                coverUrl: typeof r.coverUrl === 'string' ? r.coverUrl.slice(0, 1000) : '',
+                values: r.values && typeof r.values === 'object' ? r.values : {},
+                notes: typeof r.notes === 'string' ? r.notes : '',
+                sortOrder: typeof r.sortOrder === 'number' ? r.sortOrder : (idx + 1) * 100,
+                createdAt: now,
+                updatedAt: now,
+              }))
+          : [];
+
+        setPages((prev) => [...prev, ...importedPages]);
+        if (importedRows.length > 0) {
+          setRows((prev) => [...prev, ...importedRows]);
+        }
+        if (authMode === 'firebase') {
+          for (const page of importedPages) {
+            void createPageDoc(page).catch(() => setSaveStatus('error'));
+          }
+          for (const row of importedRows) {
+            void createRowDoc(row).catch(() => setSaveStatus('error'));
+          }
+        }
+        notify(
+          `Imported ${importedPages.length} page${importedPages.length === 1 ? '' : 's'} and ${importedRows.length} database item${importedRows.length === 1 ? '' : 's'}`,
+          'success',
+        );
+        return { pagesAdded: importedPages.length, rowsAdded: importedRows.length };
+      } catch {
+        notify('Could not parse JSON backup file.', 'error');
+        return null;
+      }
+    },
+    [activeWorkspace, authMode, notify, profile],
+  );
+
   const resetDemoData = useCallback(() => {
     if (authMode !== 'demo') return;
     localStorage.removeItem(DEMO_STORAGE_KEY);
@@ -1009,6 +1220,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     markActivityRead,
     markAllActivityRead,
     notify,
+    importWorkspaceJson,
     resetDemoData,
   };
 

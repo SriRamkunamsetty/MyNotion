@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { ErrorBoundary } from './components/shared/ErrorBoundary';
 import { AuthScreen } from './components/shell/AuthScreen';
 import { HomeView } from './components/shell/HomeView';
@@ -5,12 +6,31 @@ import { InboxView } from './components/shell/InboxView';
 import { TopBar } from './components/shell/TopBar';
 import { Sidebar } from './components/sidebar/Sidebar';
 import { PageHeader } from './components/page/PageHeader';
-import { NotionEditor } from './components/editor/NotionEditor';
-import { DatabaseWorkspace } from './components/database/DatabaseWorkspace';
-import { CommentsPanel } from './components/comments/CommentsPanel';
-import { SearchPalette } from './components/search/SearchPalette';
-import { SettingsModal } from './components/settings/SettingsModal';
 import { WorkspaceProvider, useWorkspace } from './stores/WorkspaceContext';
+
+const NotionEditor = lazy(() =>
+  import('./components/editor/NotionEditor').then((m) => ({ default: m.NotionEditor })),
+);
+const DatabaseWorkspace = lazy(() =>
+  import('./components/database/DatabaseWorkspace').then((m) => ({ default: m.DatabaseWorkspace })),
+);
+const CommentsPanel = lazy(() =>
+  import('./components/comments/CommentsPanel').then((m) => ({ default: m.CommentsPanel })),
+);
+const SearchPalette = lazy(() =>
+  import('./components/search/SearchPalette').then((m) => ({ default: m.SearchPalette })),
+);
+const SettingsModal = lazy(() =>
+  import('./components/settings/SettingsModal').then((m) => ({ default: m.SettingsModal })),
+);
+
+function ViewFallback() {
+  return (
+    <div className="px-6 md:px-14 py-10 text-[13.5px] text-[var(--text-muted)]">
+      Loading view…
+    </div>
+  );
+}
 
 function WorkspaceShell() {
   const {
@@ -66,11 +86,13 @@ function WorkspaceShell() {
             {route.kind === 'page' && activePage && (
               <>
                 <PageHeader page={activePage} />
-                {activePage.pageType === 'database' ? (
-                  <DatabaseWorkspace page={activePage} />
-                ) : (
-                  <NotionEditor page={activePage} />
-                )}
+                <Suspense fallback={<ViewFallback />}>
+                  {activePage.pageType === 'database' ? (
+                    <DatabaseWorkspace page={activePage} />
+                  ) : (
+                    <NotionEditor page={activePage} />
+                  )}
+                </Suspense>
               </>
             )}
             {route.kind === 'page' && !activePage && (
@@ -80,12 +102,18 @@ function WorkspaceShell() {
             )}
           </main>
 
-          {activePage && <CommentsPanel pageId={activePage.id} />}
+          {activePage && (
+            <Suspense fallback={null}>
+              <CommentsPanel pageId={activePage.id} />
+            </Suspense>
+          )}
         </div>
       </div>
 
-      <SearchPalette />
-      <SettingsModal />
+      <Suspense fallback={null}>
+        <SearchPalette />
+        <SettingsModal />
+      </Suspense>
     </div>
   );
 }

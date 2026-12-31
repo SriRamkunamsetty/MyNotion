@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Node, mergeAttributes } from '@tiptap/core';
 import {
   NodeViewContent,
@@ -6,6 +6,7 @@ import {
   ReactNodeViewRenderer,
   type NodeViewProps,
 } from '@tiptap/react';
+import katex from 'katex';
 import {
   ChevronRight,
   ExternalLink,
@@ -19,6 +20,8 @@ import {
 } from 'lucide-react';
 import { isValidSafeUrl } from '../../../constants/assets';
 import { extractHeadings, formatEmbedVideoUrl } from '../../../lib/editorText';
+import { getBreadcrumbs } from '../../../lib/hierarchy';
+import { useWorkspace } from '../../../stores/WorkspaceContext';
 import type { ProseMirrorNode } from '../../../types/workspace';
 
 /* ---------------------- CALLOUT BLOCK ---------------------- */
@@ -187,6 +190,23 @@ export const ToggleNode = Node.create({
 function EquationView({ node, updateAttributes, editor }: NodeViewProps) {
   const [editing, setEditing] = useState(!node.attrs.latex);
   const latex = String(node.attrs.latex || '');
+  const renderRef = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    if (editing || !latex || !renderRef.current) return;
+    try {
+      katex.render(latex, renderRef.current, {
+        displayMode: true,
+        throwOnError: false,
+        trust: false,
+        strict: false,
+      });
+    } catch {
+      if (renderRef.current) {
+        renderRef.current.textContent = latex;
+      }
+    }
+  }, [editing, latex]);
 
   return (
     <NodeViewWrapper
@@ -204,7 +224,7 @@ function EquationView({ node, updateAttributes, editor }: NodeViewProps) {
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === 'Escape') setEditing(false);
             }}
-            placeholder="Write equation, e.g. f(x) = x^2 + 2x + 1"
+            placeholder="Write LaTeX, e.g. \int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}"
             aria-label="Equation expression"
             className="flex-1 px-2.5 py-1.5 text-[13.5px] font-mono rounded border border-[var(--border-hairline)] bg-[var(--bg-input)] outline-none focus:border-[var(--accent-blue)]"
           />
@@ -220,12 +240,17 @@ function EquationView({ node, updateAttributes, editor }: NodeViewProps) {
         <button
           type="button"
           onClick={() => editor.isEditable && setEditing(true)}
-          className="w-full flex items-center justify-center gap-3 py-1.5 text-center font-serif italic text-[18px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] rounded transition-colors cursor-pointer"
+          title={editor.isEditable ? 'Click to edit LaTeX equation' : undefined}
+          className="w-full flex items-center justify-center gap-3 py-2 text-center text-[var(--text-primary)] hover:bg-[var(--bg-hover)] rounded transition-colors cursor-pointer overflow-x-auto"
         >
-          <Sigma size={16} className="text-[var(--text-muted)] shrink-0" />
-          <span className="font-mono not-italic text-[15px]">
-            {latex || 'Click to add an equation'}
-          </span>
+          {latex ? (
+            <span ref={renderRef} className="block w-full text-center" />
+          ) : (
+            <span className="inline-flex items-center gap-2 text-[14px] text-[var(--text-muted)]">
+              <Sigma size={16} />
+              Click to add a LaTeX equation
+            </span>
+          )}
         </button>
       )}
     </NodeViewWrapper>
@@ -506,6 +531,17 @@ export const FileAttachmentNode = Node.create({
 function TocView({ editor }: NodeViewProps) {
   const headings = extractHeadings(editor.getJSON() as ProseMirrorNode);
 
+  const jumpToHeading = (targetText: string, index: number) => {
+    const root = editor.view.dom;
+    const nodes = root.querySelectorAll('h1, h2, h3');
+    const candidate =
+      nodes[index] ||
+      Array.from(nodes).find((el) => el.textContent?.trim() === targetText.trim());
+    if (candidate instanceof HTMLElement) {
+      candidate.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  };
+
   return (
     <NodeViewWrapper
       className="my-3 rounded-[5px] border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-4 py-3"
@@ -521,13 +557,15 @@ function TocView({ editor }: NodeViewProps) {
         </p>
       ) : (
         <ul className="space-y-1 list-none p-0 m-0">
-          {headings.map((h) => (
-            <li
-              key={h.id}
-              style={{ paddingLeft: `${(h.level - 1) * 14}px` }}
-              className="text-[13px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline decoration-[var(--border-hairline)] underline-offset-2"
-            >
-              {h.text}
+          {headings.map((h, idx) => (
+            <li key={h.id} style={{ paddingLeft: `${(h.level - 1) * 14}px` }}>
+              <button
+                type="button"
+                onClick={() => jumpToHeading(h.text, idx)}
+                className="text-left text-[13px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline decoration-[var(--border-hairline)] underline-offset-2 cursor-pointer"
+              >
+                {h.text}
+              </button>
             </li>
           ))}
         </ul>
@@ -595,14 +633,37 @@ export const SyncedBlockNode = Node.create({
 
 /* ---------------------- BREADCRUMB BLOCK ---------------------- */
 function BreadcrumbBlockView() {
+  const { pages, activePage, openPage } = useWorkspace();
+  const trail = activePage ? getBreadcrumbs(pages, activePage.id) : [];
+
   return (
     <NodeViewWrapper
-      className="my-1.5 inline-flex items-center gap-1.5 text-[12.5px] text-[var(--text-muted)]"
+      className="my-1.5 inline-flex flex-wrap items-center gap-1 text-[12.5px] text-[var(--text-muted)]"
       contentEditable={false}
       data-block-type="breadcrumbBlock"
     >
-      <Link2 size={12} />
-      <span>Page breadcrumb</span>
+      {trail.length === 0 ? (
+        <>
+          <Link2 size={12} />
+          <span>Page breadcrumb</span>
+        </>
+      ) : (
+        trail.map((crumb, idx) => (
+          <span key={crumb.id} className="inline-flex items-center gap-1">
+            {idx > 0 && <span className="opacity-60">/</span>}
+            <button
+              type="button"
+              onClick={() => openPage(crumb.id)}
+              className={`hover:text-[var(--text-primary)] hover:underline cursor-pointer ${
+                idx === trail.length - 1 ? 'text-[var(--text-secondary)] font-medium' : ''
+              }`}
+            >
+              {crumb.icon ? `${crumb.icon} ` : ''}
+              {crumb.title || 'Untitled'}
+            </button>
+          </span>
+        ))
+      )}
     </NodeViewWrapper>
   );
 }
